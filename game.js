@@ -89,7 +89,7 @@ const UPGRADES = [
    ============================================================ */
 const MILES = [
   { id:'firstsale', name:'First Sale',       desc:'Sell your first property.',        target:()=>1,    prog:s=>s.stats.sales,           reward:'+5% income',  mult:0.05 },
-  { id:'autohands', name:'Hands Off',        desc:'Turn on Auto-Sell.',               target:()=>1,    prog:s=>s.everAuto?1:0,          reward:'+5% income',  mult:0.05 },
+  { id:'autohands', name:'Hands Off',        desc:'Turn on any Auto-Buy or Auto-Sell.', target:()=>1,    prog:s=>s.everAuto?1:0,          reward:'+5% income',  mult:0.05 },
   { id:'tycoon',    name:'Tycoon',           desc:'Own 50 properties at once.',       target:()=>50,   prog:s=>ownedTotal(s),           reward:'+10% income', mult:0.10 },
   { id:'million',   name:'Millionaire',      desc:'Earn $1,000,000 total.',           target:()=>1e6,  prog:s=>s.totalEarned,           reward:'+10% income', mult:0.10 },
   { id:'spaceborn', name:'Off-World',        desc:'Own a Planet.',                    target:()=>1,    prog:s=>s.owned.planet||0,       reward:'+15% income', mult:0.15 },
@@ -98,6 +98,8 @@ const MILES = [
   { id:'fullset',   name:'Full Spectrum',    desc:'Own one of every tier at once.',   target:()=>TIERS.length, prog:s=>TIERS.filter(t=>(s.owned[t.id]||0)>0).length, reward:'+25% income', mult:0.25 },
   { id:'sell1k',    name:'Closer',           desc:'Close 1,000 sales.',               target:()=>1000, prog:s=>s.stats.sales,           reward:'+15% income', mult:0.15 },
   { id:'universe',  name:'Landlord of Reality',desc:'Own a Universe.',                target:()=>1,    prog:s=>s.owned.universe||0,     reward:'+50% income', mult:0.50 },
+  { id:'hot5',      name:'Opportunist',     desc:'Catch 5 hot-market events.',       target:()=>5,    prog:s=>s.stats.hots||0,         reward:'+10% income', mult:0.10 },
+  { id:'streak25',  name:'On a Roll',       desc:'Hit a sell streak of 25.',         target:()=>25,   prog:s=>comboPeakStat(),         reward:'+15% income', mult:0.15 },
 ];
 
 /* ============================================================
@@ -107,16 +109,17 @@ function fresh(){
   return {
     cash:10, totalEarned:0,
     owned:{},        // tier id -> count currently owned
-    autoUnlocked:{}, // tier id -> true (auto-sell available)
+    autoUnlocked:{}, // tier id -> true (auto-sell/buy available)
     autoOn:{},       // tier id -> true (auto-sell running)
+    autoBuyOn:{},    // tier id -> true (auto-buy running)
     upgrades:{},     // id -> true
     miles:{},        // id -> true
     deeds:0,         // prestige currency
     liquidations:0,
     everAuto:false,
     buyMode:1,       // 1,10,'max'
-    settings:{ big:false, haptics:true, short:true, dark:false },
-    stats:{ sales:0, manualSales:0, started:Date.now() },
+    settings:{ big:false, haptics:true, short:true, dark:true, fx:true, events:true },
+    stats:{ sales:0, manualSales:0, hots:0, started:Date.now() },
     lastSeen:Date.now(),
   };
 }
@@ -214,12 +217,13 @@ function sell(id, qty, fromAuto){
   let owned = S.owned[id]||0;
   if(owned<=0) return false;
   qty = Math.min(qty, owned);
-  const per = saleValue(S, t);
+  const per = saleValue(S, t) * comboMult();   // streak multiplies sale cash
   const gain = per*qty;
   S.owned[id]=owned-qty;
   S.cash += gain; S.totalEarned += gain;
   S.stats.sales += qty;
   if(!fromAuto) S.stats.manualSales += qty;
+  addCombo();                                   // every sale feeds the streak
   haptic(fromAuto?0:8);
   return gain;
 }
@@ -250,7 +254,7 @@ function liquidate(){
   if(d<=0) return;
   S.deeds += d; S.liquidations++;
   // reset run
-  S.cash=0; S.totalEarned=0; S.owned={}; S.autoUnlocked={}; S.autoOn={}; S.upgrades={};
+  S.cash=0; S.totalEarned=0; S.owned={}; S.autoUnlocked={}; S.autoOn={}; S.autoBuyOn={}; S.upgrades={};
   haptic([10,40,10,40,10]);
   toast('LIQUIDATED. +'+d+' deeds. Income permanently +'+(d*20)+'%.');
   renderAll();
@@ -293,16 +297,162 @@ function cache(){
   el.empire=$('#empirePanel'); el.miles=$('#milestonesPanel');
   el.empireTab=$('#empireTab'); el.upBadge=$('#upBadge');
   el.toast=$('#toast'); el.floaters=$('#floaters');
+  el.app=$('#app'); el.flash=$('#flash');
+  el.combo=$('#combo'); el.comboFill=$('#comboFill'); el.comboText=$('#comboText');
+  el.ngFill=$('#ngFill'); el.ngText=$('#ngText'); el.ngPct=$('#ngPct');
+  el.ticker=$('#tickerInner');
+  el.hot=$('#hotmarket'); el.hotTitle=$('#hotTitle'); el.hotSub=$('#hotSub'); el.hotBar=$('#hotBar');
+  el.stamp=$('#stamp'); el.stampName=$('#stampName'); el.stampReward=$('#stampReward');
 }
 function haptic(p){ if(S.settings.haptics && navigator.vibrate){ navigator.vibrate(p); } }
 function toast(m, ms=2200){ el.toast.textContent=m; el.toast.classList.remove('hidden'); clearTimeout(toast._t); toast._t=setTimeout(()=>el.toast.classList.add('hidden'), ms); }
-function floater(text,x,y){
-  const f=document.createElement('div'); f.className='floater'; f.textContent=text;
-  f.style.left=Math.max(8,Math.min(x, window.innerWidth-120))+'px'; f.style.top=y+'px';
+function floater(text,x,y,mag){
+  const f=document.createElement('div'); f.className='floater'+(mag==='big'?' big':mag==='huge'?' huge':'');
+  f.textContent=text;
+  f.style.left=Math.max(8,Math.min(x, window.innerWidth-130))+'px'; f.style.top=y+'px';
   el.floaters.appendChild(f); setTimeout(()=>f.remove(),1000);
+}
+function shake(){ if(!S.settings.fx) return; el.app.classList.remove('shake'); void el.app.offsetWidth; el.app.classList.add('shake'); }
+function flash(){ if(!S.settings.fx) return; el.flash.classList.remove('on'); void el.flash.offsetWidth; el.flash.classList.add('on'); }
+function cashBump(){ el.cash.classList.remove('bump'); void el.cash.offsetWidth; el.cash.classList.add('bump'); }
+// floater size by how big the gain is relative to your current cash
+function mag(g){ const c=Math.max(1,S.cash); if(g>=c*0.25) return 'huge'; if(g>=c*0.06) return 'big'; return ''; }
+function bigThreshold(){ return Math.max(1, S.cash*0.15); }
+
+/* ---------- COMBO / STREAK ----------
+   Every sale (manual OR auto) adds to a streak that decays over ~6s.
+   Higher streak = a real cash multiplier on sales. Keeps you watching. */
+let combo=0, comboDecay=0, comboPeak=0;
+function comboPeakStat(){ return comboPeak; }
+function comboMult(){ return 1 + Math.min(combo,50)*0.04; }   // up to +200% at streak 50
+function addCombo(){
+  combo++; comboPeak=Math.max(comboPeak,combo); comboDecay=6;  // seconds to live
+  if(combo>1){ el.combo.classList.remove('hidden'); }
+}
+function tickCombo(dt){
+  if(combo<=0){ el.combo.classList.add('hidden'); return; }
+  comboDecay-=dt;
+  if(comboDecay<=0){ combo=0; el.combo.classList.add('hidden'); el.comboFill.style.width='0%'; return; }
+  el.combo.classList.remove('hidden');
+  el.comboFill.style.width=Math.max(0,Math.min(100,(comboDecay/6)*100))+'%';
+  const m=comboMult();
+  el.comboText.textContent='STREAK ×'+combo+'   ('+ (m>=2? m.toFixed(1) : m.toFixed(2)) +'× cash)';
+}
+
+/* ---------- TICKER ---------- */
+const TICKER_LINES=[
+  'Bulk RV lot clears in record time',
+  'Tiny-home demand surges among minimalists',
+  'Suburban sprawl shows no signs of slowing',
+  'Skyscraper changes hands for undisclosed sum',
+  'Whole neighborhood rezoned overnight',
+  'County board approves townwide acquisition',
+  'City skyline now under single ownership',
+  'National government leases back its own capital',
+  'Reclusive billionaire buys yet another island',
+  'Coalition signs continent-scale deal',
+  'First privately held planet hits the market',
+  'Mining guild corners the asteroid belt',
+  'Stellar engineers retrofit an entire solar system',
+  'Galactic federation files paperwork in triplicate',
+  'Cosmic entity inquires about universe availability',
+  'Analysts baffled by realtor’s relentless expansion',
+  'Interest rates meaningless at this scale',
+  'Property values detach from physical reality',
+];
+function buildTicker(){
+  // pick lines relevant to how far the player has climbed
+  const reached=TIERS.filter(t=>(S.owned[t.id]||0)>0).length;
+  const pool=TICKER_LINES.slice(0, Math.min(TICKER_LINES.length, 4+reached*1));
+  let html='';
+  for(let i=0;i<8;i++){ const l=pool[Math.floor(Math.random()*pool.length)]; html+=`<span><b>•</b> ${l}</span>`; }
+  el.ticker.innerHTML=html;
+}
+
+/* ---------- NEXT-GOAL BAR ----------
+   Always show the nearest upcoming thing: next tier to afford,
+   next upgrade, or next milestone — whichever is closest in % terms. */
+function updateNextGoal(){
+  let best=null;
+  // next unrevealed/unowned tier
+  for(const t of TIERS){
+    if((S.owned[t.id]||0)>0) continue;
+    const p=Math.min(1, S.cash/t.buyCost);
+    if(!best || p>best.p){ best={p, label:'Buy first '+t.name, kind:'tier'}; }
+    break; // only the nearest locked tier matters
+  }
+  // next affordable upgrade
+  for(const u of UPGRADES){
+    if(S.upgrades[u.id]) continue;
+    if(S.totalEarned < u.req) continue;
+    const p=Math.min(1, S.cash/u.cost);
+    if(!best || p>best.p){ best={p, label:'Upgrade: '+u.name, kind:'upg'}; }
+    break;
+  }
+  // nearest milestone
+  let msBest=null;
+  for(const m of MILES){
+    if(S.miles[m.id]) continue;
+    const p=Math.min(1, m.prog(S)/m.target(S));
+    if(!msBest || p>msBest.p) msBest={p, label:'Goal: '+m.name};
+  }
+  if(msBest && (!best || msBest.p>best.p)) best=msBest;
+
+  if(!best){ el.ngText.textContent='Empire complete — liquidate for deeds'; el.ngFill.style.width='100%'; el.ngPct.textContent='100%'; return; }
+  el.ngText.textContent=best.label;
+  const pct=Math.round(best.p*100);
+  el.ngFill.style.width=pct+'%';
+  el.ngPct.textContent=pct+'%';
+}
+
+/* ---------- MILESTONE STAMP ---------- */
+let stampQueue=[];
+function showStamp(name, reward){
+  stampQueue.push({name, reward});
+  if(stampQueue.length===1) drainStamp();
+}
+function drainStamp(){
+  if(!stampQueue.length){ el.stamp.classList.add('hidden'); return; }
+  const s=stampQueue[0];
+  el.stampName.textContent=s.name; el.stampReward.textContent=s.reward;
+  el.stamp.classList.remove('hidden');
+  if(S.settings.fx) shake();
+  setTimeout(()=>{ stampQueue.shift(); el.stamp.classList.add('hidden'); setTimeout(drainStamp,180); }, 1400);
+}
+
+/* ---------- HOT MARKET EVENT ----------
+   Variable-reward pop-up. Appears every ~50-110s. Tapping pays a
+   burst worth a chunk of your income, scaled up by your streak. */
+let hotTimer=randRange(20,40), hotActive=false, hotLifeMs=0, hotPayout=0;
+function randRange(a,b){ return a+Math.random()*(b-a); }
+function spawnHot(){
+  if(!S.settings.events){ hotTimer=randRange(50,110); return; }
+  hotActive=true; hotLifeMs=7000;
+  const secs= 60 + Math.random()*180;           // 1-4 min of income
+  hotPayout = Math.max(rate(S)*secs, bestSaleValue()*3);
+  const kinds=[['HOT MARKET','a bidding war erupts'],['CASH BUYER','all-cash offer, today only'],['TAX BREAK','incentive window open'],['BOOM TOWN','prices spike'],['FORECLOSURE','snap it up cheap']];
+  const k=kinds[Math.floor(Math.random()*kinds.length)];
+  el.hotTitle.textContent=k[0]; el.hotSub.textContent=k[1];
+  // random-ish position so it's a little "chase"
+  el.hot.style.top=(22+Math.random()*30)+'%';
+  el.hot.style.left='50%';
+  el.hot.classList.remove('hidden');
+}
+function bestSaleValue(){ let b=0; for(const t of TIERS){ if((S.owned[t.id]||0)>0) b=Math.max(b, saleValue(S,t)); } return b||saleValue(S,TIERS[0]); }
+function catchHot(){
+  if(!hotActive) return;
+  hotActive=false; el.hot.classList.add('hidden'); hotTimer=randRange(50,110);
+  const mult=comboMult();
+  const gain=hotPayout*mult;
+  S.cash+=gain; S.totalEarned+=gain; S.stats.hots=(S.stats.hots||0)+1;
+  addCombo(); addCombo(); addCombo();  // events pump the streak
+  haptic([12,30,12]); flash(); shake(); cashBump();
+  floater('+'+money(gain,S.settings.short), window.innerWidth/2-40, window.innerHeight*0.3, 'huge');
+  toast('💵 '+el.hotTitle.textContent+'! +'+money(gain,S.settings.short));
 }
 
 /* ---------- HUD ---------- */
+let lastCashShown=0;
 function updateHUD(){
   el.cash.textContent=money(S.cash, S.settings.short);
   el.rate.textContent=money(rate(S), S.settings.short)+' / sec';
@@ -336,6 +486,7 @@ function renderPortfolio(){
     const canSell = owned>0;
     const autoUnlocked = !!S.autoUnlocked[t.id];
     const autoOn = !!S.autoOn[t.id];
+    const autoBuyOn = !!S.autoBuyOn[t.id];
 
     html += `<div class="prop">
       <div class="prop-top">
@@ -352,12 +503,20 @@ function renderPortfolio(){
           SELL 1<span class="cost">+${money(per,S.settings.short)}</span>
         </button>
       </div>
+      ${ autoUnlocked ? `
       <div class="auto-row">
-        <span class="auto-label">AUTO-SELL ${t.name}${autoUnlocked?'':' '}</span>
-        ${ autoUnlocked
-          ? `<button class="switch ${autoOn?'on':''}" data-auto="${t.id}" aria-pressed="${autoOn}"><span class="knob"></span></button>`
-          : `<span class="locked-note">${i===0?'own one to unlock':'own 10 to unlock'}</span>` }
+        <span class="auto-label">AUTO-BUY</span>
+        <button class="switch ${autoBuyOn?'on':''}" data-autobuy="${t.id}" aria-pressed="${autoBuyOn}"><span class="knob"></span></button>
       </div>
+      <div class="auto-row">
+        <span class="auto-label">AUTO-SELL</span>
+        <button class="switch ${autoOn?'on':''}" data-auto="${t.id}" aria-pressed="${autoOn}"><span class="knob"></span></button>
+      </div>`
+      : `
+      <div class="auto-row">
+        <span class="auto-label">AUTOMATION</span>
+        <span class="locked-note">${i===0?'own one to unlock':'own 10 to unlock'}</span>
+      </div>` }
     </div>`;
   });
   if(!shownAny) html+=`<p style="text-align:center;color:var(--mut);padding:24px">Buy your first RV cheap, sell it for profit, repeat.</p>`;
@@ -452,8 +611,9 @@ function renderActive(){
 function checkMiles(){
   MILES.forEach(m=>{
     if(!S.miles[m.id] && m.prog(S)>=m.target(S)){
-      S.miles[m.id]=true; toast('MILESTONE: '+m.name+' — '+m.reward);
-      haptic([8,30,8]);
+      S.miles[m.id]=true;
+      showStamp(m.name, m.reward);
+      haptic([8,30,8]); flash();
     }
   });
 }
@@ -463,23 +623,64 @@ function checkMiles(){
    ============================================================ */
 let last=Date.now();
 let autoAccum={};
+let autoBuyAccum={};
+let autoFloatThrottle=0;
+let goalThrottle=0;
 function tick(){
   const now=Date.now(); const dt=(now-last)/1000; last=now;
   // passive income
   const inc=rate(S)*dt; S.cash+=inc; S.totalEarned+=inc;
 
   refreshAutoUnlocks();
-  // auto-sell
   const interval=autoInterval(S);
+  let autoSoldGain=0, autoSoldName='';
   TIERS.forEach(t=>{
-    if(S.autoUnlocked[t.id] && S.autoOn[t.id]){
+    if(!S.autoUnlocked[t.id]) return;
+    if(S.autoBuyOn[t.id]){
+      autoBuyAccum[t.id]=(autoBuyAccum[t.id]||0)+TICK_MS;
+      if(autoBuyAccum[t.id]>=interval){
+        autoBuyAccum[t.id]=0;
+        const owned=S.owned[t.id]||0;
+        const cost=buyCostOf(t, owned, 1);
+        const stillProfitable = cost < saleValue(S, t);
+        if(stillProfitable && S.cash>=cost){ buy(t.id, 1); }
+      }
+    }
+    if(S.autoOn[t.id]){
       autoAccum[t.id]=(autoAccum[t.id]||0)+TICK_MS;
       if(autoAccum[t.id]>=interval){
         autoAccum[t.id]=0;
-        if((S.owned[t.id]||0)>0){ sell(t.id, 1, true); }
+        if((S.owned[t.id]||0)>0){ const g=sell(t.id, 1, true); if(g){ autoSoldGain+=g; autoSoldName=t.name; } }
       }
     }
   });
+
+  // occasional floater for auto-sells so the screen feels alive (throttled)
+  autoFloatThrottle-=TICK_MS;
+  if(autoSoldGain>0 && autoFloatThrottle<=0){
+    autoFloatThrottle=320;
+    const x=window.innerWidth*0.5 + (Math.random()-0.5)*120;
+    const y=window.innerHeight*0.42 + (Math.random()-0.5)*60;
+    floater('+'+money(autoSoldGain,S.settings.short), x, y);
+    cashBump();
+  }
+
+  // combo decay
+  tickCombo(dt);
+
+  // hot market events
+  if(S.settings.events){
+    if(!hotActive){ hotTimer-=dt; if(hotTimer<=0) spawnHot(); }
+    else {
+      hotLifeMs-=TICK_MS;
+      el.hotBar.style.width=Math.max(0,(hotLifeMs/7000)*100)+'%';
+      if(hotLifeMs<=0){ hotActive=false; el.hot.classList.add('hidden'); hotTimer=randRange(50,110); }
+    }
+  }
+
+  // next-goal bar (throttled to ~3/sec)
+  goalThrottle-=TICK_MS;
+  if(goalThrottle<=0){ goalThrottle=350; updateNextGoal(); }
 
   checkMiles();
   if(netWorth(S)>=1e9 || S.liquidations>0) el.empireTab.classList.remove('locked');
@@ -508,12 +709,22 @@ function bind(){
     const buyBtn=e.target.closest('[data-buy]');
     const sellBtn=e.target.closest('[data-sell]');
     const autoBtn=e.target.closest('[data-auto]');
+    const autoBuyBtn=e.target.closest('[data-autobuy]');
     const upgBtn=e.target.closest('[data-upg]');
     const modeBtn=e.target.closest('[data-buymode]');
     const liq=e.target.closest('#doLiquidate');
 
     if(modeBtn){ const m=modeBtn.dataset.buymode; S.buyMode=(m==='max'?'max':+m); renderPortfolio(); return; }
     if(liq){ liquidate(); return; }
+
+    if(autoBuyBtn){
+      const id=autoBuyBtn.dataset.autobuy;
+      S.autoBuyOn[id]=!S.autoBuyOn[id];
+      if(S.autoBuyOn[id]){ S.everAuto=true; }
+      haptic(8);
+      renderPortfolio();
+      return;
+    }
 
     if(autoBtn){
       const id=autoBtn.dataset.auto;
@@ -549,14 +760,14 @@ function bind(){
       const t=TIERS.find(x=>x.id===id);
       const r=sellBtn.getBoundingClientRect();
       const g=sell(id,1,false);
-      if(g) floater('+'+money(g,S.settings.short), r.left, r.top-10);
+      if(g){ floater('+'+money(g,S.settings.short), r.left, r.top-10, mag(g)); cashBump(); if(g>=bigThreshold()){ shake(); flash(); } }
       renderPortfolio();
       // hold to repeat-sell
       let delay=380;
       const rep=()=>{
         if(!holdAction) return;
         const g2=sell(id,1,false);
-        if(g2){ const rr=sellBtn.getBoundingClientRect(); floater('+'+money(g2,S.settings.short), rr.left, rr.top-10); }
+        if(g2){ const rr=sellBtn.getBoundingClientRect(); floater('+'+money(g2,S.settings.short), rr.left, rr.top-10, mag(g2)); cashBump(); }
         renderPortfolio();
         delay=Math.max(70, delay*0.82); holdTimer=setTimeout(rep, delay);
       };
@@ -575,6 +786,11 @@ function bind(){
   $('#setHaptics').addEventListener('change', e=>{ S.settings.haptics=e.target.checked; });
   $('#setShort').addEventListener('change', e=>{ S.settings.short=e.target.checked; renderAll(); });
   $('#setDark').addEventListener('change', e=>{ S.settings.dark=e.target.checked; applySettings(); });
+  $('#setFx').addEventListener('change', e=>{ S.settings.fx=e.target.checked; });
+  $('#setEvents').addEventListener('change', e=>{ S.settings.events=e.target.checked; if(!e.target.checked){ hotActive=false; el.hot.classList.add('hidden'); } });
+
+  // hot market event
+  el.hot.addEventListener('pointerdown', catchHot);
 
   $('#exportBtn').addEventListener('click', ()=>{
     save(); const code=btoa(unescape(encodeURIComponent(JSON.stringify(S))));
@@ -606,6 +822,8 @@ function applySettings(){
   $('#setHaptics').checked=S.settings.haptics;
   $('#setShort').checked=S.settings.short;
   $('#setDark').checked=S.settings.dark;
+  const fx=$('#setFx'); if(fx) fx.checked=S.settings.fx;
+  const ev=$('#setEvents'); if(ev) ev.checked=S.settings.events;
 }
 
 /* ============================================================
@@ -622,6 +840,8 @@ function boot(){
   }
   bind();
   renderAll();
+  buildTicker();
+  updateNextGoal();
   if(pendingOffline){
     const o=pendingOffline; pendingOffline=null;
     const mins=Math.floor(o.el/60);
@@ -630,6 +850,7 @@ function boot(){
   setInterval(tick, TICK_MS);
   setInterval(renderActive, 500);
   setInterval(save, SAVE_EVERY);
+  setInterval(buildTicker, 26000);   // refresh headlines each scroll cycle
 }
 document.addEventListener('DOMContentLoaded', boot);
 })();

@@ -1,5 +1,5 @@
 /* Universal Realtor service worker — offline-first */
-const CACHE = 'universalrealtor-v1';
+const CACHE = 'universalrealtor-v2';
 const ASSETS = [
   './','./index.html','./style.css','./game.js','./manifest.json',
   './icons/icon-192.png','./icons/icon-512.png','./icons/icon-maskable-512.png'

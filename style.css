@@ -108,9 +108,9 @@ body.big .prop-actions button{padding:15px 4px; font-size:13px;}
 /* Auto toggle row inside a property */
 .auto-row{
   display:flex; align-items:center; justify-content:space-between;
-  margin-top:10px; border-top:1px dashed var(--soft); padding-top:8px;
+  margin-top:6px; border-top:1px dashed var(--soft); padding-top:6px;
 }
-.auto-row .auto-label{font-size:12px; letter-spacing:1px;}
+.auto-row .auto-label{font-size:12px; letter-spacing:1px; font-weight:bold;}
 .auto-row .locked-note{font-size:11px; color:var(--mut);}
 .switch{
   position:relative; width:58px; height:30px; border:1px solid var(--line);
@@ -213,9 +213,101 @@ body.dark .overlay{background:rgba(255,255,255,.25);}
   animation:fl 1s ease-out forwards; white-space:nowrap;
 }
 body.dark .floater{color:var(--fg);}
+.floater.big{font-size:24px;}
+.floater.huge{font-size:32px; letter-spacing:-1px;}
 @keyframes fl{
-  0%{opacity:0; transform:translateY(0) scale(.9);}
-  15%{opacity:1;}
-  100%{opacity:0; transform:translateY(-54px) scale(1);}
+  0%{opacity:0; transform:translateY(0) scale(.7);}
+  15%{opacity:1; transform:translateY(-8px) scale(1.15);}
+  100%{opacity:0; transform:translateY(-64px) scale(1);}
 }
+
+/* ===== CASH PULSE ===== */
+.cash-num{transition:transform .08s ease;}
+.cash-num.bump{transform:scale(1.14);}
+
+/* ===== SCREEN SHAKE + FLASH ===== */
+@keyframes shake{
+  0%,100%{transform:translate(0,0);}
+  20%{transform:translate(-3px,2px);}
+  40%{transform:translate(3px,-2px);}
+  60%{transform:translate(-2px,-2px);}
+  80%{transform:translate(2px,2px);}
+}
+#app.shake{animation:shake .28s;}
+#flash{
+  position:fixed; inset:0; z-index:55; background:var(--fg); opacity:0;
+  pointer-events:none;
+}
+#flash.on{animation:flashA .22s;}
+@keyframes flashA{0%{opacity:.5;}100%{opacity:0;}}
+
+/* ===== COMBO METER ===== */
+#combo{
+  position:relative; z-index:3; margin:0 14px 0;
+  border:2px solid var(--line); overflow:hidden; height:26px;
+  display:flex; align-items:center; justify-content:center;
+}
+#combo.hidden{display:none;}
+.combo-fill{position:absolute; left:0; top:0; bottom:0; width:0%; background:var(--fill); transition:width .12s linear;}
+.combo-text{position:relative; z-index:2; font-size:12px; font-weight:bold; letter-spacing:2px; mix-blend-mode:difference; color:#fff;}
+
+/* ===== NEXT-GOAL BAR ===== */
+#nextGoal{
+  position:relative; z-index:3; margin:8px 14px 0;
+  border:1px solid var(--line); height:30px; display:flex; align-items:center; overflow:hidden;
+}
+.ng-fill{position:absolute; left:0; top:0; bottom:0; width:0%; background:var(--soft); transition:width .3s ease;}
+.ng-label{position:relative; z-index:2; padding:0 10px; font-size:11px; letter-spacing:1px; display:flex; justify-content:space-between; width:100%;}
+.ng-label b{font-weight:bold;}
+
+/* ===== TICKER ===== */
+#ticker{
+  position:relative; z-index:3; border-top:1px solid var(--soft); border-bottom:1px solid var(--soft);
+  overflow:hidden; height:24px; margin-top:8px; white-space:nowrap;
+}
+#tickerInner{
+  display:inline-block; padding-left:100%;
+  animation:scrollT 26s linear infinite;
+  font-size:12px; letter-spacing:1px;
+}
+#tickerInner span{margin:0 28px; color:var(--mut);}
+#tickerInner b{color:var(--fg);}
+@keyframes scrollT{0%{transform:translateX(0);}100%{transform:translateX(-100%);}}
+body.reduced-motion #tickerInner{animation:none; padding-left:8px;}
+
+/* ===== HOT MARKET EVENT ===== */
+#hotmarket{
+  position:fixed; z-index:58; left:50%; top:30%; transform:translateX(-50%);
+  border:3px solid var(--line); background:var(--bg); color:var(--fg);
+  padding:14px 20px; text-align:center; cursor:pointer; min-width:210px;
+  animation:hotPulse .7s ease-in-out infinite;
+}
+#hotmarket.hidden{display:none;}
+.hot-title{font-size:13px; letter-spacing:3px; font-weight:bold;}
+.hot-sub{font-size:11px; color:var(--mut); margin-top:4px;}
+.hot-bar{height:6px; border:1px solid var(--line); margin-top:8px;}
+.hot-bar i{display:block; height:100%; background:var(--fill); width:100%;}
+@keyframes hotPulse{0%,100%{transform:translateX(-50%) scale(1);}50%{transform:translateX(-50%) scale(1.06);}}
+body.reduced-motion #hotmarket{animation:none;}
+
+/* ===== MILESTONE STAMP ===== */
+#stamp{
+  position:fixed; inset:0; z-index:59; display:flex; align-items:center; justify-content:center;
+  pointer-events:none;
+}
+#stamp.hidden{display:none;}
+.stamp-box{
+  border:4px solid var(--fg); padding:18px 30px; text-align:center;
+  background:var(--bg); transform:rotate(-6deg);
+  animation:stampIn .5s cubic-bezier(.2,1.5,.4,1);
+}
+.stamp-k{font-size:11px; letter-spacing:4px; color:var(--mut);}
+.stamp-n{font-size:22px; font-weight:bold; letter-spacing:2px; margin-top:2px;}
+.stamp-r{font-size:12px; margin-top:4px;}
+@keyframes stampIn{0%{transform:rotate(-6deg) scale(2.4); opacity:0;}60%{opacity:1;}100%{transform:rotate(-6deg) scale(1);}}
+
+body.reduced-motion #app.shake{animation:none;}
+body.reduced-motion #flash.on{animation:none;}
+body.reduced-motion .cash-num.bump{transform:none;}
+
 .hidden{display:none !important;}

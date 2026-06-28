@@ -3,10 +3,10 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#ffffff">
+<meta name="theme-color" content="#000000">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <title>Universal Realtor</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icons/icon-192.png">
@@ -35,6 +35,21 @@
     </div>
   </header>
 
+  <!-- Scrolling news ticker -->
+  <div id="ticker"><div id="tickerInner"></div></div>
+
+  <!-- Combo / streak meter -->
+  <div id="combo" class="hidden">
+    <div class="combo-fill" id="comboFill"></div>
+    <span class="combo-text" id="comboText">STREAK ×1</span>
+  </div>
+
+  <!-- Next unlock progress -->
+  <div id="nextGoal">
+    <div class="ng-fill" id="ngFill"></div>
+    <div class="ng-label"><span id="ngText">Next: —</span><b id="ngPct">0%</b></div>
+  </div>
+
   <!-- Tabs -->
   <nav id="tabs">
     <button class="tab active" data-tab="portfolio">PORTFOLIO</button>
@@ -52,6 +67,19 @@
   </main>
 </div>
 
+<!-- Effects layer -->
+<div id="flash"></div>
+<button id="hotmarket" class="hidden" aria-label="Hot market — tap for bonus">
+  <div class="hot-title" id="hotTitle">HOT MARKET</div>
+  <div class="hot-sub" id="hotSub">tap to cash in</div>
+  <div class="hot-bar"><i id="hotBar"></i></div>
+</button>
+<div id="stamp" class="hidden"><div class="stamp-box">
+  <div class="stamp-k">MILESTONE</div>
+  <div class="stamp-n" id="stampName"></div>
+  <div class="stamp-r" id="stampReward"></div>
+</div></div>
+
 <!-- Menu sheet -->
 <div id="menuOverlay" class="overlay hidden">
   <div class="sheet">
@@ -59,7 +87,9 @@
     <label class="setting"><span>Large buttons</span><input type="checkbox" id="setBig"></label>
     <label class="setting"><span>Haptic feedback</span><input type="checkbox" id="setHaptics" checked></label>
     <label class="setting"><span>Short numbers (1.2M)</span><input type="checkbox" id="setShort" checked></label>
-    <label class="setting"><span>Invert (dark mode)</span><input type="checkbox" id="setDark"></label>
+    <label class="setting"><span>Invert (light mode)</span><input type="checkbox" id="setDark" checked></label>
+    <label class="setting"><span>Screen effects (shake, flash)</span><input type="checkbox" id="setFx" checked></label>
+    <label class="setting"><span>Hot market events</span><input type="checkbox" id="setEvents" checked></label>
     <div class="menu-actions">
       <button id="exportBtn" class="gbtn">EXPORT SAVE</button>
       <button id="importBtn" class="gbtn">IMPORT SAVE</button>
